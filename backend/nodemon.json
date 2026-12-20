@@ -1,0 +1,14 @@
+{
+  "watch": ["src", "index.js"],
+  "ext": "js,json",
+  "ignore": [
+    "ai/schoolRecordExtract/temp/*",
+    "temp/*",
+    "uploads/*",
+    "logs/*",
+    "node_modules/*"
+  ],
+  "delay": 2500,
+  "signal": "SIGTERM",
+  "legacyWatch": true
+}

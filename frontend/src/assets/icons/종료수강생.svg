@@ -1,0 +1,18 @@
+<svg width="80" height="80" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="80" height="80" fill="white"/>
+<g clip-path="url(#clip0_1746_10988)">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M55.6441 27.897V32.1472C51.4462 28.0094 45.688 25.4614 39.3294 25.4614C32.9707 25.4614 27.1482 28.0415 22.9449 32.2168V27.9344L11.332 22.3513L39.3294 8L67.332 22.3513L55.6441 27.897Z" fill="#1144FF"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M55.65 32.1468V32.2538H22.9453V32.2164C27.1487 28.0411 32.939 25.4609 39.3298 25.4609C45.7206 25.4609 51.4466 28.0089 55.65 32.1468Z" fill="#E6EBFF"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M62.5982 48.73C62.5982 61.8875 51.6824 72.4917 38.4129 71.9832C26.4623 71.5229 16.6991 61.8661 16.0987 49.9397C15.7502 43.0023 18.4309 36.6965 22.9452 32.2161V32.2535H55.6498V32.1465C59.939 36.3646 62.5982 42.2368 62.5982 48.73Z" fill="url(#paint0_linear_1746_10988)"/>
+<path d="M47.0876 48.9768L35.7803 54.9882C35.3085 55.2398 34.7402 54.8972 34.7402 54.3673V42.3445C34.7402 41.8092 35.3085 41.472 35.7803 41.7236L47.0876 47.735C47.5862 48.0026 47.5862 48.7145 47.0876 48.9822V48.9768Z" fill="white"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_1746_10988" x1="16.0684" y1="52.0736" x2="62.5982" y2="52.0736" gradientUnits="userSpaceOnUse">
+<stop stop-color="#504FFB"/>
+<stop offset="1" stop-color="#3A64FF"/>
+</linearGradient>
+<clipPath id="clip0_1746_10988">
+<rect width="56" height="64" fill="white" transform="translate(11.332 8)"/>
+</clipPath>
+</defs>
+</svg>

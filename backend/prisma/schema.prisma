@@ -1,0 +1,2437 @@
+// ===========================================
+// Art Admission Database Schema
+// Based on: docs/database-schema.md
+// ===========================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ===========================================
+// Enums
+// ===========================================
+
+enum UserRole {
+  student
+  instructor
+  teacher    // 일반 강사 (AI분석 이용권 구매/사용) - instructor의 서브셋 역할
+  academy
+  admin
+}
+
+enum SnsProvider {
+  kakao
+  naver
+  google
+}
+
+// ===========================================
+// User Management
+// ===========================================
+
+/// 사용자 기본 정보 (학생, 강사, 학원, 관리자)
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique @db.VarChar(255)
+  nickname        String?   @unique @db.VarChar(50)
+  name            String?   @db.VarChar(100)
+  phone           String?   @db.VarChar(20)
+  role            UserRole  @default(student)
+  profileImageUrl String?   @map("profile_image_url") @db.Text
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  // Relations
+  snsLogins           SnsLogin[]
+  student             Student?
+  instructor          Instructor?
+  teacher             Teacher?
+  academy             Academy?
+  adminCredential     AdminCredential?
+  inquiriesWritten    Inquiry[]         @relation("InquiryAuthor")
+  inquiriesAnswered   Inquiry[]         @relation("InquiryAnswerer")
+  orders              Order[]
+  usageCredits        UsageCredit[]
+  chatMessages        ChatMessage[]
+  communityPosts      CommunityPost[]
+  communityComments   CommunityComment[]
+  communityPostLikes    CommunityPostLike[]
+  communityCommentLikes CommunityCommentLike[]
+  notifications         Notification[]
+  adminLogs           AdminLog[]
+  refundsRequested    Refund[]          @relation("RefundRequester")
+  refundsProcessed    Refund[]          @relation("RefundProcessor")
+  settlementsConfirmed Settlement[]     @relation("SettlementConfirmer")
+  classLikes          ClassLike[]
+  reportsSubmitted    ContentReport[]   @relation("ReportedBy")
+  reportsReviewed     ContentReport[]   @relation("ReviewedBy")
+  paymentCouponUsages PaymentCouponUsage[]
+  userCoupons         UserCoupon[]
+  consultingRequests  ClassConsultingRequest[]
+  pushSubscriptions   PushSubscription[]
+
+  @@index([email])
+  @@index([role])
+  @@index([nickname])
+  @@map("users")
+}
+
+/// SNS 로그인 연동 정보 (카카오, 네이버, 구글)
+model SnsLogin {
+  id           Int         @id @default(autoincrement())
+  userId       String      @map("user_id") @db.Uuid
+  provider     SnsProvider
+  providerId   String      @map("provider_id") @db.VarChar(255)
+  accessToken  String?     @map("access_token") @db.Text
+  refreshToken String?     @map("refresh_token") @db.Text
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerId])
+  @@index([userId])
+  @@map("sns_logins")
+}
+
+/// 학생 프로필
+model Student {
+  id               Int      @id @default(autoincrement())
+  userId           String   @unique @map("user_id") @db.Uuid
+  schoolName       String?  @map("school_name") @db.VarChar(100)
+  schoolType       String?  @map("school_type") @db.VarChar(20) // 학교 유형 (일반고, 예술고, 특성화고 등)
+  grade            Int? // 1, 2, 3 (현재 학년) - 사용자 직접 선택
+  graduationStatus String?  @map("graduation_status") @db.VarChar(20) // 고등학교 졸업 여부 (재학/졸업/휴학)
+  admissionYear    Int?     @map("admission_year") // 입학년도
+  targetYear       Int?     @map("target_year") // 입시 목표 연도
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user                    User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grades                  StudentGrade[]
+  mockExamScores          MockExamScore[]
+  records                 StudentRecord[]
+  certifications          StudentCertification[]
+  awards                  StudentAward[]
+  activities              StudentActivity[]
+  subjectScores           StudentSubjectScore[]
+  subjectPerformances     StudentSubjectPerformance[]
+  readingRecords          StudentReadingRecord[]
+  targetUniversities      TargetUniversity[]
+  evaluationScores        StudentEvaluationScore[]
+  aiReports               AiReport[]
+  aiChatHistories         AiChatHistory[]
+  classBookings           ClassBooking[]
+  attendanceRecords       AttendanceRecord[]
+  couponUsages            CouponUsage[]
+  chatConversations       ChatConversation[]
+  academyStudents         AcademyStudent[]
+  summary                 StudentSummary?
+
+  @@map("students")
+}
+
+/// 생활기록부 AI 요약
+model StudentSummary {
+  id                       Int      @id @default(autoincrement())
+  studentId                Int      @unique @map("student_id")
+  recordHash               String?  @map("record_hash") @db.VarChar(64) // 생기부 변경 감지용 해시
+
+  // AI 요약 데이터
+  creativeActivitySummary  Json?    @map("creative_activity_summary") // 창의적 체험활동 요약 (배열)
+  subjectSummaries         Json?    @map("subject_summaries") // 과목별 한줄 요약 { 국어: "...", 수학: "..." }
+  behaviorOpinionSummary   String?  @map("behavior_opinion_summary") @db.Text // 종합의견 1,2,3학년 요약
+  diligenceSummary         String?  @map("diligence_summary") @db.VarChar(200) // 성실성 요약
+  cooperationSummary       String?  @map("cooperation_summary") @db.VarChar(200) // 협동심 요약
+  leadershipSummary        String?  @map("leadership_summary") @db.VarChar(200) // 리더십 요약
+
+  generatedAt              DateTime @map("generated_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("student_summaries")
+}
+
+/// 강사 프로필
+model Instructor {
+  id Int @id @default(autoincrement())
+
+  userId String @unique @map("user_id") @db.Uuid
+
+  // 계약 및 인증
+  isMatchable Boolean @default(false) @map("is_matchable") // 매칭 가능 여부 (계약 강사)
+  isVerified  Boolean @default(false) @map("is_verified") // 관리자 인증 여부
+
+  // 기본 정보
+  displayName      String?  @map("display_name") @db.VarChar(100) // 활동명
+  bio              String?  @db.Text // 강사 소개글
+  expertise        String[] @default([]) // 전문 분야 ["회화", "실기", "입시"]
+  introduction     String?  @db.VarChar(200) // 메인 페이지 한줄 소개
+  careerHighlights String[] @default([]) @map("career_highlights") // 주요 경력 (메인 페이지용)
+
+  // 학력 및 경력
+  educationBackground String? @map("education_background") @db.Text
+  careerSummary       String? @map("career_summary") @db.Text
+
+  // 지도 스타일
+  teachingStyles String[] @default([]) @map("teaching_styles") // ["꼼꼼해요", "유쾌해요"]
+
+  // SNS 정보
+  youtubeUrl   String? @map("youtube_url") @db.Text
+  instagramUrl String? @map("instagram_url") @db.Text
+
+  // 상세페이지 이미지
+  detailImages String[] @default([]) @map("detail_images") // 상세페이지 이미지 URL 배열
+
+  // 카드 표시용 텍스트 (강사가 직접 수정)
+  cardTitleLine1 String? @map("card_title_line1") @db.VarChar(100) // 카드 타이틀 1번째 줄
+  cardTitleLine2 String? @map("card_title_line2") @db.VarChar(100) // 카드 타이틀 2번째 줄
+
+  // 메인 페이지 노출 설정 (관리자 설정)
+  displayOnMain       Boolean @default(false) @map("display_on_main")
+  mainDisplayOrder    Int     @default(0) @map("main_display_order")
+  displayStudentCount Int     @default(0) @map("display_student_count") // 컨설팅 진행 중 학생 수
+
+  // 정산 정보
+  hourlyRate     Int     @default(0) @map("hourly_rate") // 시간당 수업료 (원)
+  commissionRate Decimal @default(10.00) @map("commission_rate") @db.Decimal(5, 2) // 플랫폼 수수료율 (%) - 기본 10%
+  bankAccount    Json?   @map("bank_account") // { "holder": "예금주", "bank": "은행명", "number": "계좌번호" }
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user                User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classes             Class[]                  // 다대다 관계 (여러 클래스)
+  classBookings       ClassBooking[]
+  discordLinks        DiscordLink[]
+  settlements         Settlement[]
+  chatConversations   ChatConversation[]
+  consultingRequests  ClassConsultingRequest[] // 배정된 상담 신청
+
+  @@map("instructors")
+}
+
+/// 학원 프로필
+model Academy {
+  id     Int    @id @default(autoincrement())
+  userId String @unique @map("user_id") @db.Uuid
+
+  // 기본 정보
+  name           String  @db.VarChar(200) // 학원명
+  businessNumber String? @map("business_number") @db.VarChar(20) // 사업자 번호
+  address        String? @db.Text // 학원 주소
+  contactPhone   String? @map("contact_phone") @db.VarChar(20) // 대표 연락처
+  description    String? @db.Text // 학원 소개
+
+  // 상세페이지 정보
+  logoUrl         String?  @map("logo_url") @db.Text // 학원 로고
+  coverImageUrl   String?  @map("cover_image_url") @db.Text // 커버 이미지
+  shortIntro      String?  @map("short_intro") @db.VarChar(500) // 짧은 소개글
+  detailContent   String?  @map("detail_content") @db.Text // 상세 소개 (HTML/마크다운)
+  specialties     String[] @default([]) // 전문 분야 (실기, 입시 등)
+  teachingAreas   String[] @default([]) @map("teaching_areas") // 교육 지역
+  foundedYear     Int?     @map("founded_year") // 설립연도
+  studentCount    String?  @map("student_count") @db.VarChar(50) // 재원생 수 (예: "50~100명")
+
+  // SNS 및 온라인 정보
+  websiteUrl   String? @map("website_url") @db.Text
+  blogUrl      String? @map("blog_url") @db.Text
+  youtubeUrl   String? @map("youtube_url") @db.Text
+  instagramUrl String? @map("instagram_url") @db.Text
+
+  // 승인 상태 (이용권 구매 후 관리자 승인 필요)
+  approvalStatus   String    @default("pending") @map("approval_status") @db.VarChar(20) // pending, approved, rejected
+  approvedAt       DateTime? @map("approved_at") // 승인 일시
+  approvedBy       String?   @map("approved_by") @db.Uuid // 승인 관리자 ID
+  rejectedReason   String?   @map("rejected_reason") @db.Text // 거절 사유
+  hasPurchasedPlan Boolean   @default(false) @map("has_purchased_plan") // 이용권 구매 여부
+
+  // 상세페이지 공개 여부
+  isDetailPublic Boolean @default(false) @map("is_detail_public") // 상세페이지 공개 여부
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coupons  AcademyCoupon[]
+  students AcademyStudent[]
+
+  @@map("academies")
+}
+
+/// 학원-학생 관계
+model AcademyStudent {
+  id            Int      @id @default(autoincrement())
+  academyId     Int      @map("academy_id")
+  studentId     Int      @map("student_id")
+  admissionYear String?  @map("admission_year") @db.VarChar(10)
+  grade         String?  @db.VarChar(20)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  // Relations
+  academy Academy @relation(fields: [academyId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([academyId, studentId])
+  @@map("academy_students")
+}
+
+/// 일반 강사 프로필 (AI분석 이용권 구매/사용만 가능 - instructor의 서브셋 역할)
+model Teacher {
+  id     Int    @id @default(autoincrement())
+  userId String @unique @map("user_id") @db.Uuid
+
+  // 기본 정보
+  displayName String? @map("display_name") @db.VarChar(100) // 활동명
+  bio         String? @db.Text // 강사 소개글
+
+  // 학력 및 경력
+  educationBackground String? @map("education_background") @db.Text
+  careerSummary       String? @map("career_summary") @db.Text
+
+  // 지도 스타일
+  teachingStyles String[] @default([]) @map("teaching_styles") // [\"꼼꼼해요\", \"유쾌해요\"]
+
+  // SNS 정보
+  youtubeUrl   String? @map("youtube_url") @db.Text
+  instagramUrl String? @map("instagram_url") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("teachers")
+}
+
+/// 관리자 로그인 정보 (아이디/비밀번호 기반)
+model AdminCredential {
+  id           Int      @id @default(autoincrement())
+  userId       String   @unique @map("user_id") @db.Uuid
+  username     String   @unique @db.VarChar(50) // 로그인 아이디
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_credentials")
+}
+
+// ===========================================
+// Support (고객지원)
+// ===========================================
+
+/// FAQ (자주 묻는 질문)
+model Faq {
+  id           Int      @id @default(autoincrement())
+  category     String?  @db.VarChar(50)
+  question     String   @db.Text
+  answer       String   @db.Text
+  displayOrder Int      @default(0) @map("display_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([category])
+  @@index([displayOrder])
+  @@map("faqs")
+}
+
+/// 문의하기 (비밀글 지원)
+model Inquiry {
+  id           Int       @id @default(autoincrement())
+  authorId     String    @map("author_id") @db.Uuid
+  category     String?   @db.VarChar(50)
+  title        String    @db.VarChar(200)
+  content      String    @db.Text
+  isSecret     Boolean   @default(false) @map("is_secret")
+  passwordHash String?   @map("password_hash") @db.VarChar(255)
+
+  // 답변 정보
+  answer       String?   @db.Text
+  answeredAt   DateTime? @map("answered_at")
+  answeredById String?   @map("answered_by") @db.Uuid
+
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  author       User      @relation("InquiryAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  answeredBy   User?     @relation("InquiryAnswerer", fields: [answeredById], references: [id])
+
+  @@index([authorId])
+  @@index([category])
+  @@index([createdAt(sort: Desc)])
+  @@map("inquiries")
+}
+
+/// 고객센터 연락처 정보
+model ContactInfo {
+  id             Int      @id @default(autoincrement())
+  operatingHours String?  @map("operating_hours") @db.VarChar(100)
+  lunchTime      String?  @map("lunch_time") @db.VarChar(100)
+  holidays       String?  @db.VarChar(200)
+  email          String?  @db.VarChar(255)
+  phone          String?  @db.VarChar(20)
+  channelTalkUrl String?  @map("channel_talk_url") @db.Text
+  isActive       Boolean  @default(true) @map("is_active")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("contact_info")
+}
+
+// ===========================================
+// Additional Enums
+// ===========================================
+
+enum ExamType {
+  pyeongwon // 평가원/모의고사
+  suneung   // 수능
+}
+
+enum SubjectCategory {
+  general // 일반선택
+  career  // 진로선택
+  arts    // 체육예술
+}
+
+enum ActivityType {
+  autonomous // 자율
+  club       // 동아리
+  volunteer  // 봉사
+  career     // 진로
+}
+
+enum EvaluationCategory {
+  academic  // 학업역량
+  career    // 진로역량
+  community // 공동체역량
+}
+
+enum AdmissionZone {
+  pink    // 핑크
+  yellow  // 노랑
+  skyblue // 하늘
+  fail    // 불합격
+}
+
+enum ReportType {
+  free
+  paid
+}
+
+enum ReportStatus {
+  processing
+  completed
+  failed
+}
+
+enum BookingStatus {
+  pending
+  matched
+  in_progress
+  completed
+  cancelled
+  refunded
+}
+
+enum SessionStatus {
+  scheduled
+  completed
+  cancelled
+  makeup
+}
+
+enum AttendanceStatus {
+  attended
+  absent
+  late
+  excused
+}
+
+enum OrderType {
+  ai_report
+  consulting
+  credit_pack
+}
+
+enum OrderStatus {
+  pending
+  paid
+  cancelled
+  refunded
+}
+
+enum RefundStatus {
+  requested
+  approved
+  rejected
+  completed
+}
+
+enum SettlementStatus {
+  pending    // 정산대기: 결제완료+매칭, 환불 가능 기간
+  eligible   // 정산대상: 1/3 이상 진행, 환불 불가
+  confirmed  // 지급대기: 어드민에서 정산 확정
+  completed  // 지급완료
+  hold       // 보류
+}
+
+enum CreditType {
+  ai_report
+  consulting_session
+  chatbot_qa
+}
+
+enum TicketType {
+  single     // 1회용권
+  unlimited  // 무제한권
+}
+
+enum ChatType {
+  student_admin
+  student_instructor
+}
+
+enum MessageType {
+  text
+  image
+  file
+}
+
+enum PostCategory {
+  all     // 전체
+  early   // 수시
+  regular // 정시
+}
+
+enum AdmissionType {
+  early   // 수시
+  regular // 정시
+}
+
+enum NotificationType {
+  system
+  chat
+  class_notification
+  payment
+  report
+  info
+  event
+  promotion
+}
+
+enum BannerType {
+  main_hero
+  promotion
+  notice
+  section
+}
+
+enum LinkType {
+  internal
+  external
+  none
+}
+
+// ===========================================
+// Student Data (학생 데이터)
+// ===========================================
+
+/// 학생 성적 데이터
+model StudentGrade {
+  id           Int      @id @default(autoincrement())
+  studentId    Int      @map("student_id")
+  semester     String?  @db.VarChar(10) // 예: "3-1", "3-2"
+  koreanGrade  Decimal? @map("korean_grade") @db.Decimal(3, 2)
+  englishGrade Decimal? @map("english_grade") @db.Decimal(3, 2)
+  mathGrade    Decimal? @map("math_grade") @db.Decimal(3, 2)
+  totalAverage Decimal? @map("total_average") @db.Decimal(4, 2)
+  classRank    Int?     @map("class_rank")
+  gradeRank    Int?     @map("grade_rank")
+  percentile   Decimal? @db.Decimal(5, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("student_grades")
+}
+
+/// 모의고사 성적
+model MockExamScore {
+  id                  Int       @id @default(autoincrement())
+  studentId           Int       @map("student_id")
+  examType            ExamType  @map("exam_type")
+  examName            String?   @map("exam_name") @db.VarChar(100)
+  examDate            DateTime  @map("exam_date") @db.Date
+  year                Int
+  grade               Int? // 학년 (1, 2, 3)
+  koreanScore         Int?      @map("korean_score")
+  koreanGrade         Int?      @map("korean_grade")
+  koreanPercentile    Decimal?  @map("korean_percentile") @db.Decimal(5, 2)
+  mathScore           Int?      @map("math_score")
+  mathGrade           Int?      @map("math_grade")
+  mathPercentile      Decimal?  @map("math_percentile") @db.Decimal(5, 2)
+  englishScore        Int?      @map("english_score")
+  englishGrade        Int?      @map("english_grade")
+  englishPercentile   Decimal?  @map("english_percentile") @db.Decimal(5, 2)
+  koreanHistoryGrade  Int?      @map("korean_history_grade")
+  elective1Subject    String?   @map("elective1_subject") @db.VarChar(50)
+  elective1Score      Int?      @map("elective1_score")
+  elective1Grade      Int?      @map("elective1_grade")
+  elective1Percentile Decimal?  @map("elective1_percentile") @db.Decimal(5, 2)
+  elective2Subject    String?   @map("elective2_subject") @db.VarChar(50)
+  elective2Score      Int?      @map("elective2_score")
+  elective2Grade      Int?      @map("elective2_grade")
+  elective2Percentile Decimal?  @map("elective2_percentile") @db.Decimal(5, 2)
+  secondLanguageGrade Int?      @map("second_language_grade")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@index([examDate])
+  @@map("mock_exam_scores")
+}
+
+/// 학생 생활기록부
+model StudentRecord {
+  id                           Int      @id @default(autoincrement())
+  studentId                    Int      @map("student_id")
+  year                         Int
+  semester                     Int?
+  attendanceDays               Int?     @map("attendance_days")
+  absenceDaysDisease           Int      @default(0) @map("absence_days_disease")
+  absenceDaysUnauthorized      Int      @default(0) @map("absence_days_unauthorized")
+  absenceDaysEtc               Int      @default(0) @map("absence_days_etc")
+  tardinessDisease             Int      @default(0) @map("tardiness_disease")
+  tardinessUnauthorized        Int      @default(0) @map("tardiness_unauthorized")
+  tardinessEtc                 Int      @default(0) @map("tardiness_etc")
+  earlyLeaveDisease            Int      @default(0) @map("early_leave_disease")
+  earlyLeaveUnauthorized       Int      @default(0) @map("early_leave_unauthorized")
+  earlyLeaveEtc                Int      @default(0) @map("early_leave_etc")
+  absenceDuringClassDisease    Int      @default(0) @map("absence_during_class_disease")
+  absenceDuringClassUnauthorized Int    @default(0) @map("absence_during_class_unauthorized")
+  absenceDuringClassEtc        Int      @default(0) @map("absence_during_class_etc")
+  attendanceNote               String?  @map("attendance_note") @db.Text
+  careerAspiration             String?  @map("career_aspiration") @db.VarChar(100)
+  careerReason                 String?  @map("career_reason") @db.Text
+  teacherComment               String?  @map("teacher_comment") @db.Text
+
+  // 행동 특성 (성실성, 협동심, 리더십)
+  diligenceLabel               String?  @map("diligence_label") @db.VarChar(20)
+  diligenceDesc                String?  @map("diligence_desc") @db.Text
+  cooperationLabel             String?  @map("cooperation_label") @db.VarChar(20)
+  cooperationDesc              String?  @map("cooperation_desc") @db.Text
+  leadershipLabel              String?  @map("leadership_label") @db.VarChar(20)
+  leadershipDesc               String?  @map("leadership_desc") @db.Text
+
+  createdAt                    DateTime @default(now()) @map("created_at")
+  updatedAt                    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("student_records")
+}
+
+/// 자격증 및 인증 취득상황
+model StudentCertification {
+  id                   Int       @id @default(autoincrement())
+  studentId            Int       @map("student_id")
+  year                 Int
+  certificationType    String?   @map("certification_type") @db.VarChar(50)
+  certificationName    String    @map("certification_name") @db.VarChar(200)
+  certificationNumber  String?   @map("certification_number") @db.VarChar(100)
+  acquisitionDate      DateTime? @map("acquisition_date") @db.Date
+  issuingOrganization  String?   @map("issuing_organization") @db.VarChar(200)
+  createdAt            DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@map("student_certifications")
+}
+
+/// 수상경력
+model StudentAward {
+  id                  Int       @id @default(autoincrement())
+  studentId           Int       @map("student_id")
+  year                Int
+  semester            Int?
+  awardName           String    @map("award_name") @db.VarChar(200)
+  awardGrade          String?   @map("award_grade") @db.VarChar(50)
+  awardingOrganization String?  @map("awarding_organization") @db.VarChar(200)
+  awardDate           DateTime? @map("award_date") @db.Date
+  awardType           String?   @map("award_type") @db.VarChar(20) // 'internal' (교내) or 'external' (교외)
+  participants        String?   @map("participants") @db.VarChar(100) // 참가대상 (인원수)
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("student_awards")
+}
+
+/// 창의적 체험활동
+model StudentActivity {
+  id              Int          @id @default(autoincrement())
+  studentId       Int          @map("student_id")
+  year            Int
+  semester        Int?
+  activityType    ActivityType @map("activity_type")
+  activityName    String?      @map("activity_name") @db.VarChar(200)
+  activityContent String?      @map("activity_content") @db.Text
+  activityHours   Int?         @map("activity_hours")
+  activityDate    DateTime?    @map("activity_date") @db.Date
+  activityPeriod  String?      @map("activity_period") @db.VarChar(100)
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@index([activityType])
+  @@map("student_activities")
+}
+
+/// 교과학습발달상황 (과목별 성적)
+model StudentSubjectScore {
+  id                          Int             @id @default(autoincrement())
+  studentId                   Int             @map("student_id")
+  year                        Int
+  semester                    Int?
+  subjectCategory             SubjectCategory @map("subject_category")
+  subjectDivision             String?         @map("subject_division") @db.VarChar(50)
+  subjectName                 String          @map("subject_name") @db.VarChar(100)
+  credits                     Decimal?        @db.Decimal(3, 1)
+  achievementLevel            String?         @map("achievement_level") @db.VarChar(1) // A, B, C, D, E
+  gradeLevel                  Int?            @map("grade_level") // 등급 (1-9)
+  rawScore                    Int?            @map("raw_score")
+  subjectAverage              Decimal?        @map("subject_average") @db.Decimal(5, 2)
+  standardDeviation           Decimal?        @map("standard_deviation") @db.Decimal(5, 2)
+  classRank                   Int?            @map("class_rank")
+  totalStudents               Int?            @map("total_students")
+  achievementLevelDistributionA Decimal?      @map("achievement_level_distribution_a") @db.Decimal(5, 2)
+  achievementLevelDistributionB Decimal?      @map("achievement_level_distribution_b") @db.Decimal(5, 2)
+  achievementLevelDistributionC Decimal?      @map("achievement_level_distribution_c") @db.Decimal(5, 2)
+  createdAt                   DateTime        @default(now()) @map("created_at")
+  updatedAt                   DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@index([subjectCategory])
+  @@map("student_subject_scores")
+}
+
+/// 교과 세부능력특기사항
+model StudentSubjectPerformance {
+  id                 Int                    @id @default(autoincrement())
+  studentId          Int                    @map("student_id")
+  year               Int                    // 학년 (1, 2, 3)
+  semester           Int?                   // 학기 (1, 2) - 없으면 학년 전체
+  subjectCategory    SubjectCategory        @default(general) @map("subject_category") // 일반/진로/체육예술
+  subject            String                 @db.VarChar(100)
+  performanceDetails String?                @map("performance_details") @db.Text
+  createdAt          DateTime               @default(now()) @map("created_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@index([subjectCategory])
+  @@map("student_subject_performances")
+}
+
+/// 독서활동상황
+model StudentReadingRecord {
+  id          Int       @id @default(autoincrement())
+  studentId   Int       @map("student_id")
+  year        Int
+  semester    Int?
+  bookTitle   String    @map("book_title") @db.VarChar(200)
+  author      String?   @db.VarChar(100)
+  publisher   String?   @db.VarChar(100)
+  readingDate DateTime? @map("reading_date") @db.Date
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@map("student_reading_records")
+}
+
+/// 학생 목표 대학
+model TargetUniversity {
+  id                Int      @id @default(autoincrement())
+  studentId         Int      @map("student_id")
+  universityCode    String?  @map("university_code") @db.VarChar(20)
+  universityName    String?  @map("university_name") @db.VarChar(100)
+  department        String?  @db.VarChar(100)
+  admissionType     String?  @map("admission_type") @db.VarChar(50)
+  admissionCategory String?  @map("admission_category") @db.VarChar(20) // 수시(early) or 정시(regular)
+  admissionSubType  String?  @map("admission_sub_type") @db.VarChar(20) // 생기부(record) or 실기(practical)
+  requiresRecord    Boolean  @default(false) @map("requires_record") // 생기부 필요 여부 (정시 실기전형 중 생기부+실기)
+  priority          Int?     // 지망 순위 (1지망, 2지망...)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  // Relations
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("target_universities")
+}
+
+// ===========================================
+// AI Analysis (AI 분석)
+// ===========================================
+
+/// AI 평가 키워드 사전
+model EvaluationKeyword {
+  id        Int                @id @default(autoincrement())
+  category  EvaluationCategory
+  keyword   String             @unique @db.VarChar(100)
+  weight    Decimal            @default(1.0) @db.Decimal(3, 2)
+  synonyms  Json?
+  isActive  Boolean            @default(true) @map("is_active")
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+
+  @@map("evaluation_keywords")
+}
+
+/// 학생 역량 평가 점수
+model StudentEvaluationScore {
+  id              Int            @id @default(autoincrement())
+  studentId       Int            @map("student_id")
+  reportId        String         @unique @map("report_id") @db.Uuid
+  academicScore   Decimal?       @map("academic_score") @db.Decimal(5, 2)
+  careerScore     Decimal?       @map("career_score") @db.Decimal(5, 2)
+  communityScore  Decimal?       @map("community_score") @db.Decimal(5, 2)
+  fidelityScore   Int?           @map("fidelity_score") // 1-5
+  studentType     String?        @map("student_type") @db.VarChar(50)
+  admissionZone   AdmissionZone? @map("admission_zone")
+  totalScore      Decimal?       @map("total_score") @db.Decimal(5, 2)
+  matchedKeywords Json?          @map("matched_keywords")
+
+  // 레이더 차트용 세부 역량 점수 (6개 항목)
+  gradeScore              Int?  @map("grade_score")               // 성적 점수
+  majorScore              Int?  @map("major_score")               // 전공 점수
+  attendanceScore         Int?  @map("attendance_score")          // 출결 점수
+  creativeActivityScore   Int?  @map("creative_activity_score")   // 창체 점수
+  leadershipScore         Int?  @map("leadership_score")          // 리더십 점수
+  subjectPerformanceScore Int?  @map("subject_performance_score") // 세특 점수
+
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  aiReport AiReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@map("student_evaluation_scores")
+}
+
+/// 과목별 역량 점수 (세특 분석 기반)
+model SubjectCompetencyScore {
+  id                    Int      @id @default(autoincrement())
+  reportId              String   @map("report_id") @db.Uuid
+  subjectName           String   @map("subject_name") @db.VarChar(100)
+  semester              String?  @db.VarChar(10) // "1-1", "2-2" 등
+
+  // 학업역량 (정량 + 정성 = 최종점수)
+  academicScore         Int      @map("academic_score")
+  academicQuantitative  Int      @map("academic_quantitative")
+  academicQualitative   Int      @map("academic_qualitative")
+
+  // 진로역량
+  careerScore           Int      @map("career_score")
+  careerQuantitative    Int      @map("career_quantitative")
+  careerQualitative     Int      @map("career_qualitative")
+
+  // 공동체역량
+  communityScore        Int      @map("community_score")
+  communityQuantitative Int      @map("community_quantitative")
+  communityQualitative  Int      @map("community_qualitative")
+
+  summary               String?  @db.VarChar(100) // AI가 생성한 세특 요약 (30자 내외)
+  analysisComment       String?  @map("analysis_comment") @db.Text
+  sespecContent         String?  @map("sespec_content") @db.Text // 원문 세특 내용
+
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  // Relations
+  aiReport              AiReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@map("subject_competency_scores")
+}
+
+/// 학생 유형 정의
+model StudentTypeDefinition {
+  id                 Int      @id @default(autoincrement())
+  typeName           String   @unique @map("type_name") @db.VarChar(50)
+  description        String?  @db.Text
+  academicThreshold  Int?     @map("academic_threshold") // 0: 하, 1: 중, 2: 상
+  careerThreshold    Int?     @map("career_threshold")
+  communityThreshold Int?     @map("community_threshold")
+  characteristics    Json?
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("student_type_definitions")
+}
+
+/// AI 분석 리포트
+model AiReport {
+  id                   String       @id @default(uuid()) @db.Uuid
+  studentId            Int          @map("student_id")
+  universityCode       String?      @map("university_code") @db.VarChar(20)
+  universityName       String?      @map("university_name") @db.VarChar(100)
+  department           String?      @db.VarChar(100)
+  admissionType        String?      @map("admission_type") @db.VarChar(50)
+  admissionCategory    String?      @map("admission_category") @db.VarChar(50) // "교과전형" 등
+  reportType           ReportType   @map("report_type")
+  status               ReportStatus
+
+  // 기존 분석 데이터 (하위 호환용)
+  quantitativeAnalysis Json?        @map("quantitative_analysis")
+  qualitativeAnalysis  Json?        @map("qualitative_analysis")
+  recommendation       Json?
+
+  // Part별 상세 분석 데이터
+  part1Data            Json?        @map("part1_data") // 통합평가: 예측결과, 정량/정성평가, 역량분석
+  part2Data            Json?        @map("part2_data") // 교과분석: 과목별 성적, 추이, 세부능력특기사항
+  part3Data            Json?        @map("part3_data") // 생기부진단: 자율/동아리/진로활동 분석
+  part4Data            Json?        @map("part4_data") // 세부능력특기사항, 행동특성 분석
+  part5Data            Json?        @map("part5_data") // 대학별 상세분석: 전형별 적합도, 경쟁자 비교
+
+  pdfUrl               String?      @map("pdf_url") @db.Text
+  pdfStatus            String?      @map("pdf_status") @db.VarChar(20) // pending, generating, completed, failed
+  pdfGeneratedAt       DateTime?    @map("pdf_generated_at")
+  usageCreditId        Int?         @map("usage_credit_id")
+  isPinned             Boolean      @default(false) @map("is_pinned") // 즐겨찾기
+  passibilityRank      String?      @map("passibility_rank") @db.VarChar(20) // "상위 12%"
+  isSubscribed         Boolean      @default(false) @map("is_subscribed") // 구독 상태
+  modifyCount          Int          @default(0) @map("modify_count") // 수정 횟수 (유료는 1회만 허용)
+  scoreHash            String?      @map("score_hash") @db.VarChar(64) // 점수/생기부 해시 (중복 검사용)
+
+  // 허수 판정 관련 필드
+  isDummy              Boolean      @default(false) @map("is_dummy") // 허수 지원자 여부
+  theoreticalMaxScore  Decimal?     @map("theoretical_max_score") @db.Decimal(7, 2) // 이론상 최대 총점
+
+  createdAt            DateTime     @default(now()) @map("created_at")
+  expiresAt            DateTime?    @map("expires_at")
+
+  // Relations
+  student                 Student                  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  usageCredit             UsageCredit?             @relation(fields: [usageCreditId], references: [id])
+  evaluationScores        StudentEvaluationScore[]
+  subjectCompetencyScores SubjectCompetencyScore[]
+  chatHistories           AiChatHistory[]
+  couponUsages            CouponUsage[]
+
+  @@map("ai_reports")
+}
+
+/// AI 챗봇 대화 내역
+model AiChatHistory {
+  id             Int      @id @default(autoincrement())
+  reportId       String   @map("report_id") @db.Uuid
+  studentId      Int      @map("student_id")
+  question       String   @db.Text
+  answer         String?  @db.Text
+  questionNumber Int?     @map("question_number") // 1-10
+  tokensUsed     Int?     @map("tokens_used")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  report  AiReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  student Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("ai_chat_history")
+}
+
+/// 합격생 생기부 데이터 (어드민 입력, 통계용)
+model AdmittedStudentRecord {
+  id                Int       @id @default(autoincrement())
+  universityId      Int       @map("university_id")
+  departmentId      Int?      @map("department_id")
+  year              Int       // 입학년도 (2025, 2026 등)
+  admissionType     String    @map("admission_type") @db.VarChar(50)  // 전형명 (학교장추천 등)
+  admissionCategory String?   @map("admission_category") @db.VarChar(20)  // early/regular
+
+  // 역량 점수 (각 100점 만점, 총 300점)
+  academicScore     Decimal?  @map("academic_score") @db.Decimal(5, 2)
+  careerScore       Decimal?  @map("career_score") @db.Decimal(5, 2)
+  communityScore    Decimal?  @map("community_score") @db.Decimal(5, 2)
+  totalScore        Decimal?  @map("total_score") @db.Decimal(5, 2)
+
+  // 생기부 원본 데이터 (JSON)
+  recordData        Json?     @map("record_data")
+
+  // 메모
+  note              String?   @db.Text
+
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  university        University  @relation(fields: [universityId], references: [id])
+  department        Department? @relation(fields: [departmentId], references: [id])
+
+  @@index([universityId, departmentId, year])
+  @@index([admissionType])
+  @@map("admitted_student_records")
+}
+
+// ===========================================
+// Consulting Classes (컨설팅 클래스)
+// ===========================================
+
+/// 컨설팅 클래스 (수업 패키지)
+model Class {
+  id               Int      @id @default(autoincrement())
+  title            String   @db.VarChar(200)
+  description      String?  @db.Text
+  category         String?  @db.VarChar(50) // deprecated - use categories relation instead
+  thumbnailUrl     String?  @map("thumbnail_url") @db.Text // 강의 썸네일
+  detailImageUrl   String?  @map("detail_image_url") @db.Text // 상세페이지 이미지 (데스크탑)
+  detailImageMobileUrl String? @map("detail_image_mobile_url") @db.Text // 상세페이지 이미지 (모바일)
+  usageGuideImageUrl String? @map("usage_guide_image_url") @db.Text // 이용안내 이미지 (데스크탑)
+  usageGuideImageMobileUrl String? @map("usage_guide_image_mobile_url") @db.Text // 이용안내 이미지 (모바일)
+  detailContent    String?  @map("detail_content") @db.Text // 상세 설명 (HTML 가능) - deprecated
+  totalSessions    Int?     @map("total_sessions")
+  durationMinutes  Int?     @map("duration_minutes")
+  price            Int?
+  maxStudents      Int?     @map("max_students")
+
+  // 상세 페이지 추가 정보
+  applicationPeriod String?  @map("application_period") @db.VarChar(100) // 신청 기간 (예: "상시 접수", "2025.01.01 ~ 2025.03.31")
+  educationLocation String?  @map("education_location") @db.VarChar(200) // 교육 장소 (예: "온라인 (Discord)", "서울 강남구")
+  targetAudience    String?  @map("target_audience") @db.VarChar(200)    // 교육 대상 (예: "고등학생, N수생")
+  contactPerson     String?  @map("contact_person") @db.VarChar(100)     // 담당자 (예: "교육지원부서")
+  vatIncluded       Boolean  @default(true) @map("vat_included")         // VAT 포함 여부
+
+  displayOnMain    Boolean  @default(false) @map("display_on_main")
+  mainDisplayOrder Int      @default(0) @map("main_display_order")
+  targetUniversities String[] @default([]) @map("target_universities") // 관련 대학교 (복수 선택)
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  // Relations - 다대다 관계
+  instructors    Instructor[]    // 여러 강사
+  categories     ClassCategory[] // 여러 카테고리
+  bookings            ClassBooking[]
+  discordLinks        DiscordLink[]
+  likes               ClassLike[]
+  consultingRequests  ClassConsultingRequest[]
+  orders              Order[]         // 이 클래스에 대한 주문들
+  tags                String[]        @default([])
+
+  @@map("classes")
+}
+
+/// 클래스 카테고리
+model ClassCategory {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(50)
+  description String?  @db.VarChar(200)
+  displayOrder Int     @default(0) @map("display_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations - 다대다 관계
+  classes Class[]
+
+  @@index([isActive])
+  @@map("class_categories")
+}
+
+/// 클래스 찜하기 (좋아요)
+model ClassLike {
+  id        Int      @id @default(autoincrement())
+  classId   Int      @map("class_id")
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  class Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([classId, userId])
+  @@map("class_likes")
+}
+
+/// 클래스 상담 신청 (결제 전 문의)
+model ClassConsultingRequest {
+  id                  Int      @id @default(autoincrement())
+  classId             Int      @map("class_id")
+  userId              String?  @map("user_id") @db.Uuid // 로그인 사용자 (선택)
+
+  // 학생 정보
+  name                String   @db.VarChar(100)
+  phone               String   @db.VarChar(20)
+  grade               String   @db.VarChar(50)  // 나이/학년
+  region              String   @db.VarChar(100) // 주거 지역
+
+  // 전형 정보
+  admissionType       String   @map("admission_type") @db.VarChar(20) // jungsi, susi
+  susiDetail          String?  @map("susi_detail") @db.VarChar(20)    // hakjong, gyogwa, etc
+  susiDetailEtcText   String?  @map("susi_detail_etc_text") @db.VarChar(100)
+
+  // 희망 컨설팅 및 성적
+  consultingRequest   String   @map("consulting_request") @db.Text // 희망 컨설팅
+  grades              Json?    // { year1_sem1: "1.5", year1_sem2: "1.8", ... }
+
+  // 선호 정보
+  preferredTeacherIds Int[]    @map("preferred_teacher_ids") // 선호 강사 ID 배열
+  schedule            String   @db.Text // 선호 일정
+  message             String?  @db.Text // 기타 문의
+
+  // 상태
+  status              String   @default("pending") @db.VarChar(20) // pending, contacted, paid, matched, completed, cancelled
+  adminNote           String?  @map("admin_note") @db.Text // 관리자 메모
+
+  // 결제 및 매칭 연결
+  orderId             Int?     @unique @map("order_id")        // 결제 연결
+  bookingId           Int?     @unique @map("booking_id")      // 수업 예약 연결
+  matchedInstructorId Int?     @map("matched_instructor_id")   // 배정된 강사
+
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  class             Class         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  order             Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  booking           ClassBooking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  matchedInstructor Instructor?   @relation(fields: [matchedInstructorId], references: [id], onDelete: SetNull)
+
+  @@index([classId])
+  @@index([status])
+  @@index([orderId])
+  @@map("class_consulting_requests")
+}
+
+/// 클래스 예약 및 매칭
+model ClassBooking {
+  id                Int           @id @default(autoincrement())
+  classId           Int           @map("class_id")
+  studentId         Int           @map("student_id")
+  instructorId      Int?          @map("instructor_id") // 강사 매칭 전까지 null 가능
+  orderId           Int?          @map("order_id")
+  status            BookingStatus
+  matchedAt             DateTime?     @map("matched_at")
+  startedAt             DateTime?     @map("started_at")
+  completedAt           DateTime?     @map("completed_at")
+  scheduleRegisteredAt  DateTime?     @map("schedule_registered_at") // 일정 등록 버튼으로 등록한 시점
+  totalSessions     Int           @map("total_sessions")
+  remainingSessions Int           @map("remaining_sessions")
+  progressCount     Int           @default(0) @map("progress_count")           // 진행 횟수
+  unexcusedAbsenceCount Int       @default(0) @map("unexcused_absence_count")  // 결석 누적 (2회 시 진행+1 & 리셋)
+  discordLink       String?       @map("discord_link") @db.Text
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  // 정산 관련
+  settlementStatus  SettlementStatus @default(pending) @map("settlement_status") // 개별 예약 정산 상태
+  eligibleAt        DateTime?     @map("eligible_at")    // 정산대상 전환일 (이 날 기준 익월 15일이 정산일)
+  settlementId      Int?          @map("settlement_id") // 포함된 정산
+  settledAt         DateTime?     @map("settled_at")    // 정산 완료 시점
+
+  // Relations
+  class              Class                   @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student            Student                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  instructor         Instructor?             @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  order              Order?                  @relation(fields: [orderId], references: [id])
+  settlement         Settlement?             @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+  sessions           ClassSession[]
+  sessionParticipants SessionParticipant[]   // 그룹 수업 참여
+  conversations      ChatConversation[]
+  consultingRequest  ClassConsultingRequest? // 상담 신청과 연결
+
+  @@map("class_bookings")
+}
+
+/// 개별 수업 세션
+model ClassSession {
+  id               Int               @id @default(autoincrement())
+  bookingId        Int               @map("booking_id")
+  sessionNumber    Int               @map("session_number")
+  scheduledAt      DateTime          @map("scheduled_at")
+  dayOfWeek        String?           @map("day_of_week") @db.VarChar(20) // "월,수,금"
+  startTime        String?           @map("start_time") @db.VarChar(10)   // "10:00"
+  endTime          String?           @map("end_time") @db.VarChar(10)     // "12:00"
+  status           SessionStatus
+  attendanceStatus AttendanceStatus? @map("attendance_status")
+  discordLink      String?           @map("discord_link") @db.Text
+  linkActiveFrom   DateTime?         @map("link_active_from")
+  instructorNote   String?           @map("instructor_note") @db.Text
+  isGroupSession   Boolean           @default(false) @map("is_group_session")
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  // Relations
+  booking           ClassBooking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  attendanceRecords AttendanceRecord[]
+  participants      SessionParticipant[]
+
+  @@map("class_sessions")
+}
+
+/// 그룹 수업 참여자 (세션별 학생 출결 관리)
+model SessionParticipant {
+  id               Int               @id @default(autoincrement())
+  sessionId        Int               @map("session_id")
+  bookingId        Int               @map("booking_id")
+  attendanceStatus AttendanceStatus? @map("attendance_status")
+  note             String?           @db.Text
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  // Relations
+  session ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  booking ClassBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, bookingId])
+  @@map("session_participants")
+}
+
+/// Discord 링크 관리
+model DiscordLink {
+  id           Int      @id @default(autoincrement())
+  instructorId Int      @map("instructor_id")
+  classId      Int?     @map("class_id")
+  linkUrl      String   @map("link_url") @db.Text
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  instructor Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  class      Class?     @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@map("discord_links")
+}
+
+/// 출결 기록
+model AttendanceRecord {
+  id        Int              @id @default(autoincrement())
+  sessionId Int              @map("session_id")
+  studentId Int              @map("student_id")
+  status    AttendanceStatus
+  checkedAt DateTime?        @map("checked_at")
+  note      String?          @db.Text
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  session ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@map("attendance_records")
+}
+
+// ===========================================
+// Payment & Settlement (결제 및 정산)
+// ===========================================
+
+/// 주문
+model Order {
+  id             Int         @id @default(autoincrement())
+  userId         String      @map("user_id") @db.Uuid
+  orderNumber    String      @unique @map("order_number") @db.VarChar(50)
+  orderType      OrderType   @map("order_type")
+  totalAmount    Int         @map("total_amount")
+  discountAmount Int         @default(0) @map("discount_amount")
+  finalAmount    Int         @map("final_amount")
+  status         OrderStatus
+  classId        Int?        @map("class_id")  // 컨설팅 클래스 ID (컨설팅 주문 시)
+  planId         Int?        @map("plan_id")   // 이용권 ID (이용권 주문 시)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  paidAt         DateTime?   @map("paid_at")
+
+  // Relations
+  user               User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  class              Class?                   @relation(fields: [classId], references: [id], onDelete: SetNull)
+  plan               MembershipPlan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
+  payments           Payment[]
+  refunds            Refund[]
+  usageCredits       UsageCredit[]
+  bookings           ClassBooking[]
+  consultingInfo     ConsultingInfo?
+  consultingRequest  ClassConsultingRequest?  // 상담 신청과 연결
+
+  @@map("orders")
+}
+
+/// 결제 정보
+model Payment {
+  id               Int       @id @default(autoincrement())
+  orderId          Int       @map("order_id")
+  paymentKey       String    @unique @map("payment_key") @db.VarChar(200)
+  method           String?   @db.VarChar(50)
+  amount           Int
+  status           String?   @db.VarChar(50)
+  cardCompany      String?   @map("card_company") @db.VarChar(50) // "신한은행"
+  cardLast4        String?   @map("card_last_4") @db.VarChar(4)   // "1234"
+  approvedAt       DateTime? @map("approved_at")
+  usagePeriodStart DateTime? @map("usage_period_start") // 이용 시작일
+  usagePeriodEnd   DateTime? @map("usage_period_end")   // 이용 종료일
+  rawData          Json?     @map("raw_data")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  order           Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refunds         Refund[]
+  couponUsages    PaymentCouponUsage[]
+  userCouponUsed  UserCoupon?
+
+  @@map("payments")
+}
+
+/// 환불
+model Refund {
+  id           Int          @id @default(autoincrement())
+  orderId      Int          @map("order_id")
+  paymentId    Int          @map("payment_id")
+  requesterId  String       @map("requester_id") @db.Uuid
+  refundAmount Int          @map("refund_amount")
+  refundReason String?      @map("refund_reason") @db.Text
+  status       RefundStatus
+  requestedAt  DateTime     @default(now()) @map("requested_at")
+  processedAt  DateTime?    @map("processed_at")
+  processedBy  String?      @map("processed_by") @db.Uuid
+  refundKey    String?      @map("refund_key") @db.VarChar(200)
+  rawData      Json?        @map("raw_data")
+
+  // Relations
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  requester User   @relation("RefundRequester", fields: [requesterId], references: [id])
+  processor User?  @relation("RefundProcessor", fields: [processedBy], references: [id])
+
+  @@map("refunds")
+}
+
+/// 강사 정산
+model Settlement {
+  id                 Int              @id @default(autoincrement())
+  instructorId       Int              @map("instructor_id")
+  year               Int
+  month              Int
+  totalRevenue       Int              @map("total_revenue")
+  platformCommission Int              @map("platform_commission")
+  refundAmount       Int              @default(0) @map("refund_amount")
+  netAmount          Int              @map("net_amount")
+  bookingCount       Int              @default(0) @map("booking_count")
+  status             SettlementStatus @default(pending)
+  holdReason         String?          @map("hold_reason") @db.VarChar(500)
+  calculatedAt       DateTime         @default(now()) @map("calculated_at")
+  confirmedAt        DateTime?        @map("confirmed_at")
+  confirmedBy        String?          @map("confirmed_by") @db.Uuid
+  paidAt             DateTime?        @map("paid_at")
+  note               String?          @db.Text
+
+  // Relations
+  instructor Instructor     @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  confirmer  User?          @relation("SettlementConfirmer", fields: [confirmedBy], references: [id])
+  bookings   ClassBooking[] // 이 정산에 포함된 예약들
+
+  @@unique([instructorId, year, month])
+  @@map("settlements")
+}
+
+/// 이용권
+model UsageCredit {
+  id              Int         @id @default(autoincrement())
+  userId          String      @map("user_id") @db.Uuid
+  orderId         Int?        @map("order_id")
+  planId          Int?        @map("plan_id") // 이용권 상품 연결
+  academyCouponId Int?        @map("academy_coupon_id") // 학원 쿠폰으로 받은 경우
+  creditType      CreditType  @map("credit_type")
+  ticketType      TicketType  @default(single) @map("ticket_type") // 1회용/무제한
+  productName     String?     @map("product_name") @db.VarChar(200) // 상품명 표시용
+  category        String?     @db.VarChar(50) // 생기부/실기 구분
+  totalCount      Int        @map("total_count")
+  usedCount       Int        @default(0) @map("used_count")
+  remainingCount  Int        @map("remaining_count")
+  validMonths     Int?       @map("valid_months") // 유효기간 (월 단위)
+  expiresAt       DateTime?  @map("expires_at")
+  isActive        Boolean    @default(true) @map("is_active") // 환불 시 무효화용
+  purchasedAt     DateTime   @default(now()) @map("purchased_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+
+  // Relations
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order          Order?             @relation(fields: [orderId], references: [id])
+  plan           MembershipPlan?    @relation(fields: [planId], references: [id])
+  aiReports      AiReport[]
+  usageLogs      TicketUsageLog[]
+  issuedCoupons  AcademyCoupon[]    @relation("IssuedFromCredit") // 이 이용권에서 발행된 쿠폰들
+
+  @@map("usage_credits")
+}
+
+/// 이용권 사용 이력
+model TicketUsageLog {
+  id             Int       @id @default(autoincrement())
+  usageCreditId  Int       @map("usage_credit_id")
+  reportId       String?   @map("report_id") @db.Uuid // AI 리포트 연결
+  universityName String?   @map("university_name") @db.VarChar(100) // 분석한 대학명
+  department     String?   @db.VarChar(100) // 분석한 학과
+  usageType      String?   @map("usage_type") @db.VarChar(50) // 사용 유형
+  usedAt         DateTime  @default(now()) @map("used_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  usageCredit UsageCredit @relation(fields: [usageCreditId], references: [id], onDelete: Cascade)
+
+  @@index([usageCreditId])
+  @@index([usedAt])
+  @@map("ticket_usage_logs")
+}
+
+/// 학원 쿠폰
+model AcademyCoupon {
+  id            Int           @id @default(autoincrement())
+  academyId     Int           @map("academy_id")
+  usageCreditId Int?          @map("usage_credit_id") // 어떤 이용권에서 발행되었는지 추적
+  couponCode    String        @unique @map("coupon_code") @db.VarChar(50)
+  creditType    CreditType    @map("credit_type")
+  quantity      Int
+  usedCount     Int           @default(0) @map("used_count")
+  expiresAt     DateTime?     @map("expires_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  isActive      Boolean       @default(true) @map("is_active")
+
+  // Relations
+  academy     Academy       @relation(fields: [academyId], references: [id], onDelete: Cascade)
+  usageCredit UsageCredit?  @relation("IssuedFromCredit", fields: [usageCreditId], references: [id])
+  usages      CouponUsage[]
+
+  @@index([usageCreditId])
+  @@map("academy_coupons")
+}
+
+/// 쿠폰 사용 내역
+model CouponUsage {
+  id        Int      @id @default(autoincrement())
+  couponId  Int      @map("coupon_id")
+  studentId Int      @map("student_id")
+  reportId  String?  @map("report_id") @db.Uuid
+  usedAt    DateTime @default(now()) @map("used_at")
+
+  // Relations
+  coupon  AcademyCoupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  student Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  report  AiReport?     @relation(fields: [reportId], references: [id])
+
+  @@map("coupon_usages")
+}
+
+/// 일반 결제 쿠폰 (할인 쿠폰)
+model Coupon {
+  id               Int       @id @default(autoincrement())
+  code             String    @unique @db.VarChar(50)
+  name             String    @db.VarChar(100) // 쿠폰명
+  description      String?   @db.Text // 쿠폰 설명
+  discountType     String    @map("discount_type") @db.VarChar(20) // 'percentage' | 'fixed'
+  discountValue    Int       @map("discount_value") // 할인 값 (퍼센트 또는 고정금액)
+  minOrderAmount   Int?      @map("min_order_amount") // 최소 주문 금액
+  maxDiscountAmount Int?     @map("max_discount_amount") // 최대 할인 금액 (퍼센트 쿠폰용)
+  usageLimit       Int?      @map("usage_limit") // 총 사용 가능 횟수
+  usedCount        Int       @default(0) @map("used_count") // 사용된 횟수
+  userUsageLimit   Int       @default(1) @map("user_usage_limit") // 유저당 사용 가능 횟수
+  expiresAt        DateTime? @map("expires_at") // 만료일
+  isActive         Boolean   @default(true) @map("is_active")
+  isEventCoupon    Boolean   @default(false) @map("is_event_coupon") // 이벤트 쿠폰 여부
+  eventType        String?   @map("event_type") @db.VarChar(50) // 이벤트 타입 (hero_card 등)
+  applicableType   String    @default("all") @map("applicable_type") @db.VarChar(20) // 적용 가능 타입: 'credit_pack' | 'consulting' | 'all'
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  paymentCouponUsages PaymentCouponUsage[]
+  userCoupons         UserCoupon[]
+
+  @@map("coupons")
+}
+
+/// 사용자 쿠폰 보관함 (저장된 쿠폰)
+model UserCoupon {
+  id        Int       @id @default(autoincrement())
+  userId    String    @map("user_id") @db.Uuid
+  couponId  Int       @map("coupon_id")
+  savedAt   DateTime  @default(now()) @map("saved_at")
+  usedAt    DateTime? @map("used_at")
+  paymentId Int?      @unique @map("payment_id")
+  status    String    @default("saved") @map("status") @db.VarChar(20) // saved, used, expired
+
+  // Relations
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coupon  Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, couponId])
+  @@index([userId])
+  @@index([status])
+  @@map("user_coupons")
+}
+
+/// 결제 쿠폰 사용 내역
+model PaymentCouponUsage {
+  id            Int      @id @default(autoincrement())
+  couponId      Int      @map("coupon_id")
+  userId        String   @map("user_id") @db.Uuid
+  paymentId     Int?     @map("payment_id")
+  discountAmount Int     @map("discount_amount") // 실제 할인 금액
+  usedAt        DateTime @default(now()) @map("used_at")
+
+  // Relations
+  coupon  Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([couponId])
+  @@index([userId])
+  @@map("payment_coupon_usages")
+}
+
+// ===========================================
+// Chat (채팅)
+// ===========================================
+
+/// 채팅방
+model ChatConversation {
+  id                 Int       @id @default(autoincrement())
+  type               ChatType
+  studentId          Int       @map("student_id")
+  instructorId       Int?      @map("instructor_id")
+  adminId            String?   @map("admin_id") @db.Uuid
+  bookingId          Int?      @map("booking_id")
+  isActive           Boolean   @default(true) @map("is_active")
+  activatedAt        DateTime? @map("activated_at")
+  lastMessageAt      DateTime? @map("last_message_at")
+  studentFavorite    Boolean   @default(false) @map("student_favorite")
+  instructorFavorite Boolean   @default(false) @map("instructor_favorite")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  student    Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  instructor Instructor?   @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  booking    ClassBooking? @relation(fields: [bookingId], references: [id])
+  messages   ChatMessage[]
+
+  @@map("chat_conversations")
+}
+
+/// 채팅 메시지
+model ChatMessage {
+  id             Int         @id @default(autoincrement())
+  conversationId Int         @map("conversation_id")
+  senderId       String      @map("sender_id") @db.Uuid
+  messageType    MessageType @map("message_type")
+  content        String?     @db.Text
+  fileUrl        String?     @map("file_url") @db.Text
+  isRead         Boolean     @default(false) @map("is_read")
+  readAt         DateTime?   @map("read_at")
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User             @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@map("chat_messages")
+}
+
+// ===========================================
+// Community (커뮤니티)
+// ===========================================
+
+/// 커뮤니티 게시판
+model CommunityBoard {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  slug        String   @unique @db.VarChar(50)
+  description String?  @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+  popularTags String[] @default([]) @map("popular_tags")
+
+  // Relations
+  posts CommunityPost[]
+
+  @@map("community_boards")
+}
+
+/// 게시글
+model CommunityPost {
+  id             Int           @id @default(autoincrement())
+  boardId        Int           @map("board_id")
+  authorId       String        @map("author_id") @db.Uuid
+  title          String        @db.VarChar(200)
+  content        String        @db.Text
+  preview        String?       @db.Text
+  thumbnailUrl   String?       @map("thumbnail_url") @db.Text
+  fileUrl        String?       @map("file_url") @db.Text // 첨부파일 URL
+  fileName       String?       @map("file_name") @db.VarChar(255) // 첨부파일 원본명
+  universityName String?       @map("university_name") @db.VarChar(100) // 대학명
+  department     String?       @db.VarChar(100) // 학과
+  admissionType  String?       @map("admission_type") @db.VarChar(50) // 입시전형 (수시/정시 등)
+  tags           String[]      @default([])
+  category       PostCategory?
+  viewCount    Int           @default(0) @map("view_count")
+  likeCount    Int           @default(0) @map("like_count")
+  commentCount Int           @default(0) @map("comment_count")
+  isPinned     Boolean       @default(false) @map("is_pinned")
+  isHot        Boolean       @default(false) @map("is_hot")
+  isHidden     Boolean       @default(false) @map("is_hidden")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  board    CommunityBoard     @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  author   User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments CommunityComment[]
+  likes    CommunityPostLike[]
+
+  @@map("community_posts")
+}
+
+/// 댓글
+model CommunityComment {
+  id              Int       @id @default(autoincrement())
+  postId          Int       @map("post_id")
+  authorId        String    @map("author_id") @db.Uuid
+  parentCommentId Int?      @map("parent_comment_id")
+  content         String    @db.Text
+  isAnonymous     Boolean   @default(false) @map("is_anonymous")
+  isHidden        Boolean   @default(false) @map("is_hidden")
+  likeCount       Int       @default(0) @map("like_count")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  post          CommunityPost         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author        User                  @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parentComment CommunityComment?     @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies       CommunityComment[]    @relation("CommentReplies")
+  likes         CommunityCommentLike[]
+
+  @@map("community_comments")
+}
+
+/// 게시글 좋아요
+model CommunityPostLike {
+  id        Int      @id @default(autoincrement())
+  postId    Int      @map("post_id")
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([postId])
+  @@index([userId])
+  @@map("community_post_likes")
+}
+
+/// 댓글 좋아요
+model CommunityCommentLike {
+  id        Int      @id @default(autoincrement())
+  commentId Int      @map("comment_id")
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  comment CommunityComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@index([commentId])
+  @@index([userId])
+  @@map("community_comment_likes")
+}
+
+/// 면접 기출 아카이빙
+model InterviewArchive {
+  id             Int      @id @default(autoincrement())
+  universityName String   @map("university_name") @db.VarChar(100)
+  department     String?  @db.VarChar(100)
+  year           Int
+  questions      Json
+  uploaderId     String?  @map("uploader_id") @db.Uuid
+  viewCount      Int      @default(0) @map("view_count")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@map("interview_archives")
+}
+
+// ===========================================
+// Admission Data (입시 데이터)
+// ===========================================
+
+/// 모집요강
+model AdmissionGuideline {
+  id             Int       @id @default(autoincrement())
+  universityCode String?   @map("university_code") @db.VarChar(20)
+  universityName String    @map("university_name") @db.VarChar(100)
+  year           Int
+  pdfUrl         String    @map("pdf_url") @db.Text
+  pdfFilename    String?   @map("pdf_filename") @db.VarChar(255)
+  uploadDate     DateTime  @default(now()) @map("upload_date")
+  uploadedBy     String?   @map("uploaded_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@map("admission_guidelines")
+}
+
+/// 대학 기본 정보
+model University {
+  id              Int          @id @default(autoincrement())
+  code            String       @unique @db.VarChar(20)
+  name            String       @db.VarChar(100)
+  shortName       String?      @map("short_name") @db.VarChar(50) // CSV/스크립트용 약칭 (예: 홍익대, 경동대(양주))
+  category        String?      @db.VarChar(50)
+  region          String?      @db.VarChar(50)
+  consultingCount Int          @default(0) @map("consulting_count") // 관리자가 설정하는 컨설팅 진행중 숫자
+  logoUrl         String?      @map("logo_url") @db.Text // 대학 로고 URL
+  admissionUrl    String?      @map("admission_url") @db.Text // 입학처 URL
+  isActive        Boolean      @default(true) @map("is_active")
+
+  // Relations
+  departments                   Department[]
+  cutlines                      Cutline[]
+  admittedStudentRecords        AdmittedStudentRecord[]
+  scoreConversions              UniversityScoreConversion[]
+  recommendedSubjects           DepartmentRecommendedSubject[]
+  admissionCalculations         AdmissionCalculation[]
+  departmentProfiles            DepartmentProfile[]
+
+  @@index([region])
+  @@index([shortName])
+  @@map("universities")
+}
+
+/// 학과 정보
+model Department {
+  id             Int      @id @default(autoincrement())
+  universityId   Int      @map("university_id")
+  name           String   @db.VarChar(100)
+  category       String?  @db.VarChar(50)
+  admissionQuota Int?     @map("admission_quota")
+  admissionType  String?  @map("admission_type") @db.Text // 수시:실기우수자|정시:다군 실기우수자 등
+
+  // Relations
+  university             University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  cutlines               Cutline[]
+  admittedStudentRecords AdmittedStudentRecord[]
+
+  @@index([universityId])
+  @@map("departments")
+}
+
+/// 전년도 합격선 및 입시 데이터
+model Cutline {
+  id                          Int      @id @default(autoincrement())
+  universityId                Int      @map("university_id")
+  departmentId                Int      @map("department_id")
+  year                        Int
+  admissionCategory           String?  @map("admission_category") @db.VarChar(20) // 수시/정시 구분 (early/regular)
+  examType                    String?  @map("exam_type") @db.VarChar(20) // 프론트 메뉴 구분 (susi_saenggibu, susi_silgi, jungsi_saenggibu, jungsi_silgi)
+  admissionType               String?  @map("admission_type") @db.VarChar(50) // 전형명 (실기일반, 학생부종합 등)
+  admissionQuota              Int?     @map("admission_quota")
+  prevYearQuota               Int?     @map("prev_year_quota")
+  competitionRatio            Decimal? @map("competition_ratio") @db.Decimal(7, 2)
+  minScore                    Decimal? @map("min_score") @db.Decimal(7, 2)
+  avgScore                    Decimal? @map("avg_score") @db.Decimal(7, 2)
+  maxScore                    Decimal? @map("max_score") @db.Decimal(7, 2)
+
+  // 공통 추가 필드
+  region                      String?  @db.VarChar(30) // 지역 (서울, 경기, 충남 등)
+  selectionRatio              String?  @map("selection_ratio") @db.VarChar(200) // 전형요소 반영비율 (실기 60%, 학생부 40% 등)
+  practicalSubject            String?  @map("practical_subject") @db.VarChar(200) // 실기과목 (기초소양실기, 발상과표현 등)
+
+  // 정시 전용 필드
+  admissionRound              String?  @map("admission_round") @db.VarChar(10) // 정시 군 (가군/나군/다군)
+  admissionTypeCategory       String?  @map("admission_type_category") @db.VarChar(30) // 전형유형 (일반전형, 실기/실적 등)
+  prevCompetitionRatio        Decimal? @map("prev_competition_ratio") @db.Decimal(7, 2) // 전년도 경쟁률
+  percentile                  Decimal? @map("percentile") @db.Decimal(5, 2) // 백분위
+  standardScore               Decimal? @map("standard_score") @db.Decimal(6, 2) // 표준점수
+  englishGrade                Int?     @map("english_grade") // 영어등급 (1~9)
+  convertedScore              Json?    @map("converted_score") // 환산점수 (최고/평균/최저)
+  selectionCriteria           Json?    @map("selection_criteria")
+  evaluationItems             String[] @default([]) @map("evaluation_items")
+  hasPracticalExam            Boolean  @default(false) @map("has_practical_exam")
+  practicalExamRatio          Decimal? @map("practical_exam_ratio") @db.Decimal(5, 2)
+  minimumAcademicRequirement  String?  @map("minimum_academic_requirement") @db.Text
+  remarks                     String?  @db.Text
+
+  // 전형 단계 유형 (허수 판정용)
+  selectionStageType          String?  @map("selection_stage_type") @db.VarChar(30) // SINGLE_STAGE(일괄합산), MULTI_STAGE_SCORE(단계별 성적)
+  stageMultiplier             Decimal? @map("stage_multiplier") @db.Decimal(3, 1) // 배수 (예: 4배수 → 4.0)
+  isAutoDetected              Boolean  @default(true) @map("is_auto_detected") // 자동 감지 여부 (false면 관리자 수동 설정)
+
+  createdAt                   DateTime @default(now()) @map("created_at")
+  updatedAt                   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  university University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@index([universityId])
+  @@index([year])
+  @@index([admissionCategory])
+  @@index([examType])
+  @@map("cutlines")
+}
+
+/// 수능 등급컷 (연도별, 과목별)
+model SuneungCutoff {
+  id               Int      @id @default(autoincrement())
+  year             Int                                                // 수능 연도 (2025, 2026...)
+  subject          String   @db.VarChar(30)                           // 과목 (korean, math, english, inquiry)
+  subjectDetail    String?  @map("subject_detail") @db.VarChar(50)    // 세부과목 (화학, 물리 등)
+
+  // 등급별 표준점수 커트라인 (1등급~9등급)
+  grade1Min        Int?     @map("grade_1_min")
+  grade2Min        Int?     @map("grade_2_min")
+  grade3Min        Int?     @map("grade_3_min")
+  grade4Min        Int?     @map("grade_4_min")
+  grade5Min        Int?     @map("grade_5_min")
+  grade6Min        Int?     @map("grade_6_min")
+  grade7Min        Int?     @map("grade_7_min")
+  grade8Min        Int?     @map("grade_8_min")
+  grade9Min        Int?     @map("grade_9_min")
+
+  maxStandardScore Int?     @map("max_standard_score")                // 표준점수 최고점
+
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@unique([year, subject, subjectDetail])
+  @@index([year])
+  @@map("suneung_cutoffs")
+}
+
+/// 대학별 수능 점수 환산 설정
+model UniversityScoreConversion {
+  id                     Int      @id @default(autoincrement())
+  universityId           Int      @map("university_id")
+  year                   Int                                          // 입시 연도
+
+  conversionType         String   @map("conversion_type") @db.VarChar(30) // STANDARD_RAW, CONVERTED_STANDARD, STANDARD_MAX
+
+  // 영역별 최고점 (수능 후 입력)
+  koreanMaxScore         Int?     @map("korean_max_score")
+  mathMaxScore           Int?     @map("math_max_score")
+  inquiryMaxScore        Int?     @map("inquiry_max_score")
+
+  // 탐구 변환표준점수표 (JSON)
+  // { "화학": { "50": 68, "49": 67, ... }, "물리": { ... } }
+  inquiryConversionTable Json?    @map("inquiry_conversion_table")
+
+  // 영어 가산점 테이블 (등급별)
+  // { "1": 5, "2": 5, "3": 5, "4": 4, "5": 4, "6": 3, "7": 2, "8": 1, "9": 0 }
+  englishBonusTable      Json?    @map("english_bonus_table")
+
+  // 한국사 감점 테이블 (등급별)
+  // { "1": 0, "2": 0, "3": 0, "4": -0.4, "5": -0.8, ... }
+  historyPenaltyTable    Json?    @map("history_penalty_table")
+
+  // 미대 환산식 관련 필드 (AI 추출용)
+  suneungRatio           Int?     @map("suneung_ratio")           // 수능 반영 비율 (%)
+  practicalRatio         Int?     @map("practical_ratio")         // 실기 반영 비율 (%)
+  koreanWeight           Decimal? @map("korean_weight") @db.Decimal(5, 2)   // 국어 가중치 (%)
+  mathWeight             Decimal? @map("math_weight") @db.Decimal(5, 2)     // 수학 가중치 (%)
+  englishWeight          Decimal? @map("english_weight") @db.Decimal(5, 2)  // 영어 가중치 (%)
+  inquiryWeight          Decimal? @map("inquiry_weight") @db.Decimal(5, 2)  // 탐구 가중치 (%)
+  conversionFormula      String?  @map("conversion_formula") @db.Text       // 환산 공식 원문
+  extractedAt            DateTime? @map("extracted_at")           // AI 추출 일시
+  sourceDocument         String?  @map("source_document") @db.VarChar(255)  // 출처 문서명
+
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  university             University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+
+  @@unique([universityId, year])
+  @@index([year])
+  @@map("university_score_conversions")
+}
+
+/// 수시 일정 정보
+model AdmissionSchedule {
+  id                    Int      @id @default(autoincrement())
+  universityName        String   @map("university_name") @db.VarChar(100)
+  applicationPeriod     String?  @map("application_period") @db.Text
+  practicalExamDate     String?  @map("practical_exam_date") @db.Text
+  interviewDate         String?  @map("interview_date") @db.Text
+  resultAnnouncementDate String? @map("result_announcement_date") @db.Text
+  year                  Int      @default(2026)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@index([universityName])
+  @@map("admission_schedules")
+}
+
+/// 학생부 교과 반영 방법
+model GradeReflection {
+  id                  Int      @id @default(autoincrement())
+  universityName      String   @map("university_name") @db.VarChar(100)
+  admissionType       String?  @map("admission_type") @db.VarChar(100)
+  admissionTypeName   String?  @map("admission_type_name") @db.VarChar(200)
+  departmentName      String?  @map("department_name") @db.Text
+  reflectionRatio     String?  @map("reflection_ratio") @db.VarChar(100)
+  gradeYearRatio      String?  @map("grade_year_ratio") @db.VarChar(100)
+  elementRatio        String?  @map("element_ratio") @db.Text
+  reflectionMethod    String?  @map("reflection_method") @db.Text
+  usedIndicator       String?  @map("used_indicator") @db.Text
+  gradeScores         Json?    @map("grade_scores")
+  year                Int      @default(2026)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@index([universityName])
+  @@map("grade_reflections")
+}
+
+/// 대학 인재상 및 평가요소
+model UniversityProfile {
+  id                  Int      @id @default(autoincrement())
+  universityName      String   @unique @map("university_name") @db.VarChar(100)
+  idealCandidate      String?  @map("ideal_candidate") @db.Text
+  evaluationCriteria  String?  @map("evaluation_criteria") @db.Text
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("university_profiles")
+}
+
+/// 학과별 전공가이드북 프로필 (Part5용 상세 정보)
+model DepartmentProfile {
+  id                  Int      @id @default(autoincrement())
+  universityId        Int      @map("university_id")
+  departmentName      String   @map("department_name") @db.VarChar(100)
+  collegeName         String?  @map("college_name") @db.VarChar(100)
+
+  // 학과 소개
+  departmentIntro     String?  @map("department_intro") @db.Text
+
+  // 인재상 [{ title: "창의적 사고력", description: "..." }]
+  idealCandidates     Json?    @map("ideal_candidates")
+
+  // 교육과정 { basic: "드로잉, 색채학", advanced: "UX/UI", relatedModules: "디지털 미디어" }
+  curriculum          Json?
+
+  // 학생부 연결 팁 { setak, clubActivity, autonomous, projectCollaboration, selfStudy }
+  studyConnectionTips Json?    @map("study_connection_tips")
+
+  // 진로 방향 [{ title: "브랜드 디자이너", setakTip: "...", activityTip: "..." }]
+  careerPaths         Json?    @map("career_paths")
+
+  // 평가 포인트 { mainFocus, admittedPattern, professorView, growthPotential }
+  evaluationPoints    Json?    @map("evaluation_points")
+
+  // 추천 탐구 키워드
+  recommendedKeywords String[] @map("recommended_keywords")
+
+  // 가점 요소
+  bonusFactors        String[] @map("bonus_factors")
+
+  source              String?  @db.VarChar(30)  // "전공가이드북", "홈페이지"
+
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  university          University @relation(fields: [universityId], references: [id])
+
+  @@unique([universityId, departmentName])
+  @@index([universityId])
+  @@map("department_profiles")
+}
+
+/// 학과별 전공연계 권장과목
+model DepartmentRecommendedSubject {
+  id                  Int      @id @default(autoincrement())
+  universityId        Int      @map("university_id")
+  departmentName      String   @map("department_name") @db.VarChar(100)   // 화학부, 디자인학과
+  collegeName         String?  @map("college_name") @db.VarChar(100)      // 자연과학대학
+  year                Int                                                 // 2026
+
+  coreSubjects        String[] @map("core_subjects")                      // 핵심과목
+  recommendedSubjects String[] @map("recommended_subjects")               // 권장과목
+
+  source              String?  @db.VarChar(30)                            // "모집요강", "가이드북", "어디가"
+
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  university          University @relation(fields: [universityId], references: [id])
+
+  @@unique([universityId, departmentName, year])
+  @@index([year])
+  @@index([universityId])
+  @@map("department_recommended_subjects")
+}
+
+/// 전형별 환산식 (모집요강에서 추출)
+model AdmissionCalculation {
+  id                  Int      @id @default(autoincrement())
+  universityId        Int      @map("university_id")
+  departmentName      String   @map("department_name") @db.VarChar(100)
+  admissionCategory   String   @map("admission_category") @db.VarChar(100) // 실기전형, 학생부종합
+  admissionType       String   @map("admission_type") @db.VarChar(20)      // 수시, 정시
+  year                Int
+
+  selectionRatio      Json     @map("selection_ratio")                     // {실기: 60, 학생부: 40}
+  schoolRecordCalc    Json?    @map("school_record_calc")                  // 학생부 환산식
+  csatCalc            Json?    @map("csat_calc")                           // 수능 환산식
+  csatMinimum         Json?    @map("csat_minimum")                        // 수능 최저
+  tiebreaker          String[] @map("tiebreaker")                          // 동점자 처리
+  notes               String?  @db.Text                                    // 기타 참고사항
+
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  university          University @relation(fields: [universityId], references: [id])
+
+  @@unique([universityId, departmentName, admissionCategory, year])
+  @@index([year])
+  @@index([universityId])
+  @@index([admissionCategory])
+  @@map("admission_calculations")
+}
+
+/// 실기 기출문제 아카이빙
+model PracticalExamArchive {
+  id               Int           @id @default(autoincrement())
+  universityName   String        @map("university_name") @db.VarChar(100)
+  department       String?       @db.VarChar(100)
+  year             Int
+  admissionType    AdmissionType @map("admission_type")
+  examTitle        String?       @map("exam_title") @db.VarChar(200)
+  examDescription  String?       @map("exam_description") @db.Text
+  examRequirements String?       @map("exam_requirements") @db.Text
+  referenceImages  Json?         @map("reference_images")
+  pdfUrl           String?       @map("pdf_url") @db.Text
+  uploaderId       String?       @map("uploader_id") @db.Uuid
+  viewCount        Int           @default(0) @map("view_count")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  @@index([universityName])
+  @@index([year])
+  @@index([admissionType])
+  @@map("practical_exam_archives")
+}
+
+// ===========================================
+// Search (검색)
+// ===========================================
+
+/// 검색 키워드 로그
+model SearchKeyword {
+  id                Int      @id @default(autoincrement())
+  userId            String?  @map("user_id") @db.Uuid
+  keyword           String   @db.VarChar(200)
+  scope             String?  @db.VarChar(50)
+  resultsCount      Int      @default(0) @map("results_count")
+  clickedResultId   String?  @map("clicked_result_id") @db.VarChar(100)
+  clickedResultType String?  @map("clicked_result_type") @db.VarChar(50)
+  ipAddress         String?  @map("ip_address") @db.VarChar(45)
+  userAgent         String?  @map("user_agent") @db.Text
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@index([keyword])
+  @@index([createdAt])
+  @@map("search_keywords")
+}
+
+/// 인기 검색어 (관리자 직접 등록)
+model PopularSearch {
+  id           Int      @id @default(autoincrement())
+  keyword      String   @db.VarChar(200)
+  searchScope  String   @map("search_scope") @db.VarChar(50)
+  displayOrder Int      @default(0) @map("display_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  clickCount   Int      @default(0) @map("click_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  createdBy    String?  @map("created_by") @db.Uuid
+
+  @@index([searchScope, displayOrder])
+  @@map("popular_searches")
+}
+
+/// 추천 검색어 (관리자 직접 설정)
+model RecommendedKeyword {
+  id           Int      @id @default(autoincrement())
+  keyword      String   @db.VarChar(200)
+  searchScope  String   @map("search_scope") @db.VarChar(50)
+  description  String?  @db.Text
+  linkUrl      String?  @map("link_url") @db.Text
+  displayOrder Int      @default(0) @map("display_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  createdBy    String?  @map("created_by") @db.Uuid
+
+  @@index([searchScope, displayOrder])
+  @@map("recommended_keywords")
+}
+
+// ===========================================
+// Main Page & Settings (메인페이지/설정)
+// ===========================================
+
+/// 메인 배너
+model MainBanner {
+  id              Int        @id @default(autoincrement())
+  title           String?    @db.VarChar(200)
+  subtitle        String?    @db.Text
+  bannerType      BannerType @map("banner_type")
+  position        Int
+  imageUrl        String?    @map("image_url") @db.Text
+  videoUrl        String?    @map("video_url") @db.Text
+  linkUrl         String?    @map("link_url") @db.Text
+  linkType        LinkType?  @map("link_type")
+  backgroundColor String?    @map("background_color") @db.VarChar(20)
+  textColor       String?    @map("text_color") @db.VarChar(20)
+  displayOrder    Int        @default(0) @map("display_order")
+  isActive        Boolean    @default(true) @map("is_active")
+  startDate       DateTime?  @map("start_date")
+  endDate         DateTime?  @map("end_date")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+  createdBy       String?    @map("created_by") @db.Uuid
+
+  @@map("main_banners")
+}
+
+/// 공지사항 배너 (자동 슬라이드)
+model NoticeBanner {
+  id              Int       @id @default(autoincrement())
+  content         String    @db.Text
+  linkUrl         String?   @map("link_url") @db.Text
+  backgroundColor String?   @map("background_color") @db.VarChar(20)
+  textColor       String?   @map("text_color") @db.VarChar(20)
+  iconType        String?   @map("icon_type") @db.VarChar(50)
+  displayOrder    Int       @default(0) @map("display_order")
+  isActive        Boolean   @default(true) @map("is_active")
+  startDate       DateTime? @map("start_date")
+  endDate         DateTime? @map("end_date")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  createdBy       String?   @map("created_by") @db.Uuid
+
+  @@map("notice_banners")
+}
+
+/// 메인 페이지 섹션 설정
+model MainSection {
+  id           Int      @id @default(autoincrement())
+  sectionKey   String   @unique @map("section_key") @db.VarChar(100)
+  sectionName  String   @map("section_name") @db.VarChar(200)
+  title        String?  @db.VarChar(200)
+  subtitle     String?  @db.Text
+  isVisible    Boolean  @default(true) @map("is_visible")
+  displayOrder Int      @default(0) @map("display_order")
+  config       Json?
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  updatedBy    String?  @map("updated_by") @db.Uuid
+
+  @@map("main_sections")
+}
+
+/// 메인 페이지 통계 표시
+model StatisticsDisplay {
+  id            Int      @id @default(autoincrement())
+  statKey       String   @unique @map("stat_key") @db.VarChar(100)
+  statName      String   @map("stat_name") @db.VarChar(200)
+  statValue     BigInt   @default(0) @map("stat_value")
+  displayFormat String?  @map("display_format") @db.VarChar(50)
+  iconType      String?  @map("icon_type") @db.VarChar(50)
+  isVisible     Boolean  @default(true) @map("is_visible")
+  displayOrder  Int      @default(0) @map("display_order")
+  autoUpdate    Boolean  @default(false) @map("auto_update")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("statistics_display")
+}
+
+/// 사이트 전역 설정 (Footer 정보 등)
+model SiteSetting {
+  id           Int      @id @default(autoincrement())
+  settingKey   String   @unique @map("setting_key") @db.VarChar(100)
+  settingName  String   @map("setting_name") @db.VarChar(200)
+  settingValue String?  @map("setting_value") @db.Text
+  settingType  String?  @map("setting_type") @db.VarChar(50)
+  description  String?  @db.Text
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  updatedBy    String?  @map("updated_by") @db.Uuid
+
+  @@map("site_settings")
+}
+
+// ===========================================
+// Notifications & Logs (알림/로그)
+// ===========================================
+
+/// 알림
+model Notification {
+  id          Int              @id @default(autoincrement())
+  userId      String           @map("user_id") @db.Uuid
+  type        NotificationType
+  title       String           @db.VarChar(200)
+  content     String?          @db.Text
+  linkUrl     String?          @map("link_url") @db.Text
+  isRead      Boolean          @default(false) @map("is_read")
+  readAt      DateTime?        @map("read_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+/// 웹 푸시 구독 정보
+model PushSubscription {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.Uuid
+  endpoint  String   @unique @db.Text
+  p256dh    String   @db.Text
+  auth      String   @db.Text
+  userAgent String?  @map("user_agent") @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+/// 관리자 로그
+model AdminLog {
+  id          Int      @id @default(autoincrement())
+  adminId     String   @map("admin_id") @db.Uuid
+  action      String   @db.VarChar(100)
+  targetType  String?  @map("target_type") @db.VarChar(50)
+  targetId    String?  @map("target_id") @db.VarChar(100)
+  description String?  @db.Text
+  details     Json?    // 구조화된 상세 정보 (JSONB)
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  userAgent   String?  @map("user_agent") @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("admin_logs")
+}
+
+/// API 로그
+model ApiLog {
+  id           Int      @id @default(autoincrement())
+  method       String   @db.VarChar(10)
+  path         String   @db.VarChar(500)
+  statusCode   Int?     @map("status_code")
+  responseTime Int?     @map("response_time")
+  userId       String?  @map("user_id") @db.Uuid
+  ipAddress    String?  @map("ip_address") @db.VarChar(45)
+  userAgent    String?  @map("user_agent") @db.Text
+  requestBody  Json?    @map("request_body")
+  responseBody Json?    @map("response_body")
+  error        String?  @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([path])
+  @@index([statusCode])
+  @@index([createdAt])
+  @@map("api_logs")
+}
+
+/// AI 서비스 사용 기록 (비용 추적용)
+model AiRequestLog {
+  id          Int      @id @default(autoincrement())
+  userId      String?  @map("user_id") @db.Uuid
+  requestType String   @map("request_type") @db.VarChar(50) // "report_generation", "chatbot", etc.
+  modelUsed   String   @map("model_used") @db.VarChar(50)   // "gpt-4", "claude-3", etc.
+  tokensUsed  Int      @map("tokens_used")
+  cost        Decimal  @db.Decimal(10, 4) // 비용 (소수점 4자리까지)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([requestType])
+  @@index([createdAt])
+  @@map("ai_request_logs")
+}
+
+/// 콘텐츠 신고 (게시글/댓글 신고)
+model ContentReport {
+  id           Int      @id @default(autoincrement())
+  reporterId   String   @map("reporter_id") @db.Uuid
+  contentType  String   @map("content_type") @db.VarChar(20) // 'post' | 'comment'
+  contentId    Int      @map("content_id")
+  reason       String   @db.VarChar(50) // 신고 사유 카테고리
+  description  String?  @db.Text // 상세 설명
+  status       String   @default("pending") @db.VarChar(20) // pending, reviewed, dismissed, actioned
+  reviewedBy   String?  @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime? @map("reviewed_at")
+  reviewNote   String?  @map("review_note") @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  reporter User  @relation("ReportedBy", fields: [reporterId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("ReviewedBy", fields: [reviewedBy], references: [id], onDelete: SetNull)
+
+  @@index([reporterId])
+  @@index([contentType, contentId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("content_reports")
+}
+
+/// 상담 신청 정보 (컨설팅 결제 시 추가 정보)
+model ConsultingInfo {
+  id           Int      @id @default(autoincrement())
+  orderId      Int      @unique @map("order_id")
+  studentName  String?  @map("student_name") @db.VarChar(100)
+  studentPhone String?  @map("student_phone") @db.VarChar(20)
+  infoField1   String?  @map("info_field_1") @db.Text // 받고 싶은 정보 1
+  infoField2   String?  @map("info_field_2") @db.Text // 받고 싶은 정보 2
+  infoField3   String?  @map("info_field_3") @db.Text // 받고 싶은 정보 3
+  infoField4   String?  @map("info_field_4") @db.Text // 받고 싶은 정보 4
+  infoField5   String?  @map("info_field_5") @db.Text // 받고 싶은 정보 5
+  infoField6   String?  @map("info_field_6") @db.Text // 받고 싶은 정보 6
+  infoField7   String?  @map("info_field_7") @db.Text // 받고 싶은 정보 7
+  infoField8   String?  @map("info_field_8") @db.Text // 받고 싶은 정보 8
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("consulting_infos")
+}
+
+// ===========================================
+// Membership Plans (이용권 상품)
+// ===========================================
+
+enum MembershipPlanTarget {
+  student // 학생용
+  academy // 학원용
+}
+
+/// 이용권 상품 (멤버십 플랜)
+model MembershipPlan {
+  id             Int                  @id @default(autoincrement())
+  name           String               @db.VarChar(200) // 이용권명
+  description    String?              @db.Text // 설명
+  target         MembershipPlanTarget // 대상 (student/academy)
+  ticketType     TicketType           @default(single) @map("ticket_type") // 1회용/무제한
+  admissionTypes String[]             @default([]) @map("admission_types") // 전형 (수시/정시)
+  categories     String[]             @default([]) // 분석 유형 (생기부/실기)
+
+  // 가격 정보
+  originalPrice Int  @map("original_price") // 정가
+  discountRate  Int? @map("discount_rate") // 할인율 (%)
+  currentPrice  Int  @map("current_price") // 할인가
+
+  // 이용권 내용
+  creditCount Int      @map("credit_count") // 분석 횟수
+  validDays   Int?     @map("valid_days") // 유효기간 (일) - null이면 무제한
+  features    String[] @default([]) // 포함 기능 목록
+
+  // 표시 설정
+  isFeatured   Boolean @default(false) @map("is_featured") // 추천 상품
+  isPopular    Boolean @default(false) @map("is_popular") // 인기 상품 뱃지
+  isActive     Boolean @default(true) @map("is_active") // 활성화 여부
+  displayOrder Int     @default(0) @map("display_order") // 노출 순서
+
+  // 프로모션
+  promotionStart DateTime? @map("promotion_start") // 프로모션 시작일
+  promotionEnd   DateTime? @map("promotion_end") // 프로모션 종료일
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  usageCredits UsageCredit[]
+  orders       Order[]
+
+  @@index([target])
+  @@index([displayOrder])
+  @@map("membership_plans")
+}
+
+// ===========================================
+// Advertisement Banners (광고 배너)
+// ===========================================
+
+/// 광고 배너 (메인페이지 캐러셀)
+model AdBanner {
+  id          Int      @id @default(autoincrement())
+  title       String   @db.VarChar(200) // 광고 제목
+  imageUrl    String   @map("image_url") @db.Text // 이미지 URL
+  link        String?  @db.Text // 클릭 시 이동 링크
+  buttonText  String?  @map("button_text") @db.VarChar(50) // 버튼 텍스트
+  order       Int      @default(0) // 노출 순서
+  isActive    Boolean  @default(true) @map("is_active") // 활성화 여부
+  startDate   DateTime? @map("start_date") // 노출 시작일
+  endDate     DateTime? @map("end_date") // 노출 종료일
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive, order])
+  @@index([startDate, endDate])
+  @@map("ad_banners")
+}
+
+/// 회사소개 페이지 이미지 (어드민에서 관리)
+model AboutPageImage {
+  id          Int      @id @default(autoincrement())
+  title       String?  @db.VarChar(200) // 이미지 제목 (관리용)
+  imageUrl    String   @map("image_url") @db.Text // 이미지 URL
+  order       Int      @default(0) // 노출 순서
+  isActive    Boolean  @default(true) @map("is_active") // 활성화 여부
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive, order])
+  @@map("about_page_images")
+}
