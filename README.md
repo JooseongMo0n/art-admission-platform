@@ -1,10 +1,10 @@
 # Art Admission Platform (미대입시 플랫폼)
 
-> A full-stack web platform for Korean art-college applicants. It parses school record (생활기록부) PDFs into structured JSON, produces LLM-based admission reports from university cut-lines and guidelines, and connects students with consultants through booking, Toss Payments checkout and refunds, and real-time chat. The stack is Vue 3, Vite, Pinia and Tailwind/shadcn-vue on the front end, Express 5, Prisma 7 and PostgreSQL on the back end, plus AWS S3, JWT with Kakao/Naver/Google OAuth, Socket.IO, Python pipelines for Naver Clova OCR table reconstruction and PDF school-record parsing, and Gemini, Claude and Google Document AI. It was built by a team; as a freelancer I was responsible for the school-record parser, the Clova OCR table reconstruction and the LLM analysis report. This repository is a sanitized portfolio copy, with all personal data and client assets removed.
+> A full-stack web platform for Korean art-college applicants. It parses school record (생활기록부) PDFs into structured JSON, produces LLM-based admission reports from university cut-lines and guidelines, and connects students with consultants through booking, Toss Payments checkout and refunds, and real-time chat. The stack is Vue 3, Vite, Pinia and Tailwind/shadcn-vue on the front end, Express 5, Prisma 7 and PostgreSQL on the back end, plus AWS S3, JWT with Kakao/Naver/Google OAuth, Socket.IO, Python pipelines for Naver Clova OCR table reconstruction and PDF school-record parsing, and Gemini, Claude and Google Document AI. It was built by a team; as a freelancer I was responsible for the school-record parser, the Clova OCR table reconstruction, the LLM-based structuring of admission guidelines and results, and the LLM analysis report. This repository is a sanitized portfolio copy, with all personal data and client assets removed.
 
 ## 1. 개요
 
-미대 입시생을 대상으로 한 AI 합격예측·컨설팅 매칭 플랫폼이다. 팀 개발로 진행하였으며, 본인은 프리랜서로 참여하여 생활기록부 파서, OCR 표 복원, LLM 분석 리포트를 담당하였다. 본인 담당 구현은 3절, 그 외 팀 구현은 4절에 구분하여 기재한다. 아래는 플랫폼 전체의 기능이다.
+미대 입시생을 대상으로 한 AI 합격예측·컨설팅 매칭 플랫폼이다. 팀 개발로 진행하였으며, 본인은 프리랜서로 참여하여 생활기록부 파서, OCR 표 복원, 모집요강·입시결과 구조화, LLM 분석 리포트를 담당하였다. 본인 담당 구현은 3절, 그 외 팀 구현은 4절에 구분하여 기재한다. 아래는 플랫폼 전체의 기능이다.
 
 - 생활기록부 등록: PDF 업로드 시 Python 파서가 출결·수상·창체·봉사·성적·세특·독서·행동특성을 구조화함
 - AI 분석 리포트: 성적·생활기록부와 대학별 모집요강·입시결과(컷라인)를 근거로 수시 종합평가 리포트를 생성하고 Puppeteer로 PDF 출력
@@ -80,6 +80,11 @@ flowchart LR
 - 구조화 출력: Zod 스키마를 JSON Schema로 변환하여 Gemini `responseSchema`로 응답을 받음
 - 스키마 제약 대응: 깊게 중첩된 스키마에서 top-level 속성이 약 12개를 넘으면 요청이 실패하는 현상을 실험으로 확인함(`backend/docs/GEMINI_SCHEMA_LIMITS.md`). 이에 `splitSchemaIntoChunks()`로 복잡한 속성을 서로 다른 청크에 나누어 요청하고 결과를 병합함
 
+### 3.4 모집요강·입시결과(컷라인) 구조화
+
+- `backend/scripts/admission/extract-guidelines-pdfs.js`, `backend/scripts/cutline/extract-susi.js`, `extract-jungsi.js`, `extract-batch.js`가 PDF를 Claude Haiku 4.5에 문서로 입력하여 인재상·평가요소·성적환산·전형별 결과를 JSON/CSV로 추출함
+- 입시결과 PDF에는 Google Document AI OCR 경로(`src/services/admissionResult.service.js`)를 별도로 둠
+
 ## 4. 팀 구현(본인 담당 외)
 
 본인이 담당하지 않은 영역이다. 플랫폼의 전체 구성을 설명하기 위해 기재한다.
@@ -96,11 +101,9 @@ flowchart LR
 ### 4.2 크롤러·ETL (`backend/scripts`, `scripts/`)
 
 - `crawl/`: 대학어디가 학과별 전형유형(`crawl-adiga.js`), 진학사·유웨이 경쟁률(`crawl-jinhaksa-ratio.js`, `crawl-uway-ratio.js`), 진학사 입시결과 PDF 수집(`crawl-jinhak-pdfs.js`), 대학알리미 API 테스트. 경쟁률 크롤러는 랜덤 지연과 휴식 주기로 요청 속도를 제한함
-- `admission/`: 대학 코드 수집, 모집요강·전공가이드 PDF 다운로드·추출, 학과별 전형유형 정규화·커버리지 점검
-- `cutline/`: 수시·정시 입시결과 추출, 정시 군별 병합(`merge-jungsi.js`), CSV 데이터의 DB 시드(`seed-cutlines-*.js`)
+- `admission/`: 대학 코드 수집, 모집요강·전공가이드 PDF 다운로드, 전공가이드 추출, 학과별 전형유형 정규화·커버리지 점검
+- `cutline/`: 정시 군별 병합(`merge-jungsi.js`), CSV 데이터의 DB 시드(`seed-cutlines-*.js`)
 - 루트 `scripts/update-*.js`: 대학별 공개 입시결과 수치로 입시결과 CSV 보정
-- 모집요강·입시결과(컷라인) 구조화: `backend/scripts/admission/extract-guidelines-pdfs.js`, `backend/scripts/cutline/extract-susi.js`, `extract-jungsi.js`, `extract-batch.js`가 PDF를 Claude Haiku 4.5에 문서로 입력하여 인재상·평가요소·성적환산·전형별 결과를 JSON/CSV로 추출함
-- 입시결과 PDF에는 Google Document AI OCR 경로(`src/services/admissionResult.service.js`)를 별도로 둠
 
 ### 4.3 플랫폼 전체 규모
 
